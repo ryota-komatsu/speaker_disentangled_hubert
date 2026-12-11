@@ -10,8 +10,7 @@ import torch
 import torchaudio
 from datasets import Dataset, DatasetDict, load_dataset
 from tqdm import tqdm
-from transformers import AutoModelForMultimodalLM, AutoModelForTokenClassification, AutoProcessor
-from transformers.models.qwen3_asr.processing_qwen3_asr import _is_cjk_char, _is_kept_char
+from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
 from ...s5hubert import SylRegForSyllableDiscovery
 
@@ -222,111 +221,12 @@ def tokenize_eval(config):
 class ForcedAligner:
     def __init__(
         self,
-        aligner_name: str = "Qwen/Qwen3-ForcedAligner-0.6B-hf",
-        asr_name: str | None = None,  # "Qwen/Qwen3-ASR-1.7B-hf"
-        language: str = "English",
+        aligner_name: str = "CohereLabs/cohere-transcribe-2.0-nano",
+        language: str = "en",
     ):
         self.processor = AutoProcessor.from_pretrained(aligner_name)
-        self.aligner = AutoModelForTokenClassification.from_pretrained(
-            aligner_name, dtype=torch.bfloat16, device_map="auto"
-        )
-        if asr_name is not None:
-            self.asr = AutoModelForMultimodalLM.from_pretrained(asr_name, dtype=torch.bfloat16, device_map="auto")
+        self.model = AutoModelForSpeechSeq2Seq.from_pretrained(aligner_name, device_map="auto")
         self.language = language
-
-    def clean_token_punctuation(self, token: str) -> str:
-        word = "".join(ch for ch in token if _is_kept_char(ch))
-
-        if len(word) < 2:
-            return word
-
-        if _is_kept_char(token[-2]) and token[-1] in {",", ".", "?", "!"}:
-            return word + token[-1]
-
-        return word
-
-    def split_segment_with_chinese(self, seg: str) -> list[str]:
-        tokens: list[str] = []
-        buf: list[str] = []
-
-        def flush_buf():
-            nonlocal buf
-            if buf:
-                tokens.append("".join(buf))
-                buf = []
-
-        for ch in seg:
-            if _is_cjk_char(ch):
-                flush_buf()
-                tokens.append(ch)
-            else:
-                buf.append(ch)
-
-        flush_buf()
-        return tokens
-
-    def tokenize_space_lang_punctuation(self, texts: list[str]) -> list[list[str]]:
-        batch_tokens = []
-
-        for text in texts:
-            tokens: list[str] = []
-            for seg in text.split():
-                cleaned = self.clean_token_punctuation(seg)
-                if cleaned:
-                    tokens.extend(self.split_segment_with_chinese(cleaned))
-            batch_tokens.append(tokens)
-        return batch_tokens
-
-    @torch.inference_mode()
-    def transcribe(self, input_values: list[np.ndarray]) -> list[str]:
-        inputs = self.processor.apply_transcription_request(
-            audio=input_values,
-            language=self.language,
-        )
-        inputs = inputs.to(self.asr.device, self.asr.dtype)
-        output_ids = self.asr.generate(**inputs)
-        generated_ids = output_ids[:, inputs["input_ids"].shape[1] :]
-        text = self.processor.decode(generated_ids, skip_special_tokens=True)
-        text = self.processor.extract_transcription(text)
-        return text
-
-    @torch.inference_mode()
-    def align(self, input_values: list[np.ndarray], text: list[str]) -> list[list[dict[str, Any]]]:
-        # Step 1: Prepare alignment inputs
-        inputs, word_lists = self.processor.prepare_forced_aligner_inputs(
-            audio=input_values,
-            transcript=text,
-            language=self.language,
-        )
-        inputs = inputs.to(self.aligner.device, self.aligner.dtype)
-
-        # Step 2: Run forced aligner
-        aligner_outputs = self.aligner(**inputs)
-
-        # Step 3: Decode timestamps
-        batch_timestamps = self.processor.decode_forced_alignment(
-            logits=aligner_outputs.logits,
-            input_ids=inputs["input_ids"],
-            word_lists=word_lists,
-            timestamp_token_id=self.aligner.config.timestamp_token_id,
-        )
-
-        word_lists_punctuation = self.tokenize_space_lang_punctuation(text)
-        for word_list, word_list_punctuation in zip(word_lists, word_lists_punctuation, strict=True):
-            assert len(word_list) == len(word_list_punctuation)
-
-        aligned_text = [
-            [
-                {
-                    "start_time": item["start_time"],
-                    "end_time": item["end_time"],
-                    "word": " " + word,  # prepend a space for concatenation. See Line 366.
-                }
-                for item, word in zip(timestamps, word_list_punctuation, strict=True)
-            ]
-            for timestamps, word_list_punctuation in zip(batch_timestamps, word_lists_punctuation, strict=True)
-        ]
-        return aligned_text
 
     @torch.inference_mode()
     def __call__(
@@ -339,9 +239,49 @@ class ForcedAligner:
 
         if isinstance(text, str):
             text = [text]
-        elif text is None:
-            text = self.transcribe(input_values)
-        return self.align(input_values, text)
+
+        # Step 1: Prepare alignment inputs
+        inputs = self.processor.apply_transcription_request(
+            input_values,
+            language=self.language,
+        ).to(self.model.device, dtype=self.model.dtype)
+
+        if text is None:
+            outputs = self.model.generate(**inputs, return_alignment_logits=True)
+            text = self.processor.decode(outputs.sequences, skip_special_tokens=True)
+            alignment_logits = outputs.alignment_logits
+        else:
+            encoder_outputs = self.model.model.encoder(
+                inputs["input_features"],
+                attention_mask=inputs["attention_mask"],
+                output_hidden_states=True,
+            )
+            alignment_logits = self.model.get_alignment_logits(
+                encoder_outputs,
+                inputs["input_features"],
+                inputs["attention_mask"],
+            )
+
+        batch_timestamps = self.processor.align_word_timestamps(
+            text,
+            alignment_logits,
+            inputs["attention_mask"],
+            language=self.language,
+            audio_chunk_index=inputs["audio_chunk_index"],
+        )
+
+        aligned_text = [
+            [
+                {
+                    "start_time": item["timestamp"][0],
+                    "end_time": item["timestamp"][1],
+                    "word": " " + item["text"],  # prepend a space for concatenation. See Line 310.
+                }
+                for item in timestamps["chunks"]
+            ]
+            for timestamps in batch_timestamps
+        ]
+        return aligned_text
 
 
 def add_aligned_units(example: dict[str, Any]) -> dict[str, Any]:

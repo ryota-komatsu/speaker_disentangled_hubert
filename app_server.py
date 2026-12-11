@@ -2,6 +2,7 @@ import asyncio
 import io
 import re
 from contextlib import asynccontextmanager
+from threading import Thread
 
 import matplotlib.pyplot as plt
 import soundfile as sf
@@ -9,6 +10,7 @@ import torch
 import torchaudio
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from transformers import AutoModelForCausalLM, AutoModelForSpeechSeq2Seq, AutoProcessor, AutoTokenizer, pipeline
+from transformers.generation.streamers import TextIteratorStreamer
 
 from src.flow_matching import FlowMatchingWithBigVGan
 from src.s5hubert import SylRegForSyllableDiscovery
@@ -68,9 +70,19 @@ class Model:
             return_tensors="pt",
         ).input_ids.to(self.speechlm.device)
 
-        generated_ids = self.speechlm.generate(input_ids=input_ids, do_sample=True, temperature=temperature)[0]
+        streamer = TextIteratorStreamer(self.tokenizer)
+        generation_kwargs = {
+            "input_ids": input_ids,
+            "do_sample": True,
+            "temperature": temperature,
+            "streamer": streamer,
+        }
+        thread = Thread(target=self.speechlm.generate, kwargs=generation_kwargs)
+        thread.start()
 
-        units = self.tokenizer.decode(generated_ids)
+        units = ""
+        for unit in streamer:
+            units += unit
         units = torch.tensor([int(unit) for unit in re.findall(r"<(\d+)>", units)], device=self.decoder.device)
         units = units[input_len:]
 

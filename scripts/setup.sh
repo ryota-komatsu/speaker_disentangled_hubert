@@ -6,13 +6,9 @@ git clone https://github.com/AlanBaade/SyllableLM.git src/SyllableLM
 git clone https://huggingface.co/spaces/sarulab-speech/UTMOS-demo src/utmos
 git clone https://github.com/facebookresearch/textlesslib.git src/textlesslib
 
-cd src/sdhubert
-git checkout ecb6469
-cd -
+(cd src/sdhubert && git checkout ecb6469)
 
-cd src/sdhubert/mincut
-python setup.py build_ext --inplace
-cd -
+(cd src/sdhubert/mincut && python setup.py build_ext --inplace)
 
 patch src/sdhubert/extract_segments.py src/patch/sdhubert_extract_segments.patch
 patch src/sdhubert/utils/misc.py src/patch/sdhubert_utils_misc.patch

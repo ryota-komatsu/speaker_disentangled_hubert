@@ -1,7 +1,7 @@
 # SylReg: Speaker-Disentangled Chunk-Wise Regression for Syllabic Tokenization
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org)
+[![Python](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org)
 [![arXiv](https://img.shields.io/badge/arXiv-2607.04064-<COLOR>.svg?logo=arXiv)](https://arxiv.org/abs/2607.04064)
 [![space](https://img.shields.io/badge/%F0%9F%A4%97-Space-blue)](https://huggingface.co/spaces/ryota-komatsu/SylReg)
 [![model](https://img.shields.io/badge/%F0%9F%A4%97-Model-blue)](https://huggingface.co/collections/ryota-komatsu/sylreg)
@@ -97,8 +97,8 @@ We recommend [Miniforge](https://github.com/conda-forge/miniforge) for virtual e
 ```shell
 sudo apt install git-lfs  # for UTMOS
 
-conda create -y -n py310 --no-channel-priority -c pytorch -c conda-forge python=3.10 pip=24.0 setuptools=81.0.0 faiss-gpu=1.13.2 uv ffmpeg cuda-toolkit
-conda activate py310
+conda create -y -n py312 --no-channel-priority -c pytorch -c conda-forge python=3.12 setuptools=81.0.0 faiss-gpu=1.13.2 uv ffmpeg cuda-toolkit
+conda activate py312
 
 uv pip install -r requirements/requirements.txt
 
@@ -106,8 +106,6 @@ sh scripts/setup.sh
 ```
 
 > [!NOTE]
-> - fairseq does not support python 3.11+
-> - omegaconf 2.0.6 has a non-standard dependency specifier PyYAML>=5.1.*. pip 24.1 will enforce this behaviour change.
 > - pin to setuptools=81.0.0 See https://github.com/tensorflow/tensorboard/issues/7003
 > - install cuda-toolkit for MissingCUDAException: CUDA_HOME does not exist, unable to compile CUDA op(s)
 

@@ -81,7 +81,7 @@ def change_gender(x: np.ndarray, sr: int = 16000, lo=65, hi=400, f0_threshold=15
         lo, hi, ratio_fs, new_f0_med, ratio_pr = 75, 250, 1.1, 300, 1.2
 
     try:
-        ss = parselmouth.praat.call(s, "Change gender", lo, hi, ratio_fs, new_f0_med, ratio_pr)
+        ss = parselmouth.praat.call(s, "Change gender", lo, hi, ratio_fs, new_f0_med, ratio_pr, 1.0)
     except:
         return np.copy(x)
 

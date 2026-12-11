@@ -1,4 +1,4 @@
-from transformers.configuration_utils import PreTrainedConfig, SubConfigSpec
+from transformers.configuration_utils import PreTrainedConfig
 from transformers.modeling_rope_utils import RopeParameters
 from transformers.models.qwen2_5_omni.configuration_qwen2_5_omni import Qwen2_5OmniBigVGANConfig
 
@@ -26,8 +26,8 @@ class FlowMatchingConfig(PreTrainedConfig):
 class FlowMatchingWithBigVGanConfig(PreTrainedConfig):
     model_type = "flow_matching_with_bigvgan"
     sub_configs_defaults = {
-        "model_config": SubConfigSpec(config_class=FlowMatchingConfig),
-        "vocoder_config": SubConfigSpec(config_class=Qwen2_5OmniBigVGANConfig),
+        "model_config": FlowMatchingConfig,
+        "vocoder_config": Qwen2_5OmniBigVGANConfig,
     }
 
     model_config: dict | PreTrainedConfig | None = None
